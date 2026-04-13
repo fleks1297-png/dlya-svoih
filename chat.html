@@ -17,7 +17,6 @@
       --border: rgba(255, 255, 255, 0.12);
       --text: #ffffff;
       --muted: rgba(255, 255, 255, 0.6);
-      --hover: rgba(255, 255, 255, 0.08);
       --shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
     }
 
@@ -174,7 +173,7 @@
 
     .friend-status {
       font-size: 13px;
-      color: var(--muted);
+      color: rgba(255,255,255,0.6);
     }
 
     .friend-status-line {
@@ -216,7 +215,7 @@
       font-size: 14px;
       letter-spacing: 0.22em;
       text-transform: uppercase;
-      color: var(--muted);
+      color: rgba(255,255,255,0.6);
       white-space: nowrap;
     }
 
@@ -230,7 +229,7 @@
     }
 
     .empty-chat {
-      color: var(--muted);
+      color: rgba(255,255,255,0.6);
       font-size: 14px;
       line-height: 1.6;
       text-align: center;
@@ -292,19 +291,9 @@
       color: #000000;
     }
 
-    .message-row.incoming .delete-btn {
-      display: none;
-    }
-
     .delete-btn:hover {
       transform: translateY(-1px);
       background: rgba(0,0,0,0.14);
-    }
-
-    .delete-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-      transform: none;
     }
 
     .message-text {
@@ -337,7 +326,7 @@
       width: 100%;
       border: 1px solid transparent;
       background: rgba(255,255,255,0.08);
-      color: var(--text);
+      color: #ffffff;
       padding: 16px 18px;
       border-radius: 16px;
       font-size: 15px;
@@ -475,31 +464,11 @@
     </div>
   </div>
 
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import {
-      getFirestore,
-      collection,
-      addDoc,
-      query,
-      orderBy,
-      onSnapshot,
-      serverTimestamp,
-      doc,
-      setDoc,
-      deleteDoc,
-      getDocs,
-      limit
-    } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js";
-    import {
-      getDatabase,
-      ref,
-      onValue,
-      set,
-      onDisconnect,
-      serverTimestamp as rtdbServerTimestamp
-    } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-database.js";
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
+  <script>
     const firebaseConfig = {
       apiKey: "AIzaSyB4Yd3kDph_QWajamhpo8Eq9svs-MyOMOM",
       authDomain: "dlya-svoih-5db6a.firebaseapp.com",
@@ -510,9 +479,12 @@
       databaseURL: "https://dlya-svoih-5db6a-default-rtdb.firebaseio.com"
     };
 
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-    const rtdb = getDatabase(app);
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+
+    const db = firebase.firestore();
+    const rtdb = firebase.database();
 
     const currentUser = localStorage.getItem("currentUser");
     const selectedFriend = localStorage.getItem("selectedFriend");
@@ -540,14 +512,18 @@
 
     friendNameEl.textContent = selectedFriend;
     friendAvatarEl.textContent = selectedFriend.charAt(0).toUpperCase();
-    document.title = `Для своих — ${selectedFriend}`;
+    document.title = "Для своих — " + selectedFriend;
 
     function getConversationId(userA, userB) {
       return [userA.toLowerCase(), userB.toLowerCase()].sort().join("__");
     }
 
+    const conversationId = getConversationId(currentUser, selectedFriend);
+    const conversationRef = db.collection("conversations").doc(conversationId);
+    const messagesRef = conversationRef.collection("messages");
+
     function formatTime(timestamp) {
-      if (!timestamp || !timestamp.toDate) {
+      if (!timestamp || typeof timestamp.toDate !== "function") {
         return "Отправка...";
       }
 
@@ -577,7 +553,7 @@
         date.getFullYear() === now.getFullYear();
 
       if (sameDay) {
-        return `Был в сети сегодня в ${time}`;
+        return "Был в сети сегодня в " + time;
       }
 
       const day = date.toLocaleDateString("ru-RU", {
@@ -585,16 +561,16 @@
         month: "2-digit"
       });
 
-      return `Был в сети ${day} в ${time}`;
+      return "Был в сети " + day + " в " + time;
     }
 
     function updateFriendPresence(presence) {
       const isOnline = presence && presence.state === "online";
 
-      friendStatusDotEl.className = `status-dot ${isOnline ? "online" : "offline"}`;
+      friendStatusDotEl.className = "status-dot " + (isOnline ? "online" : "offline");
       friendStatusEl.textContent = isOnline
         ? "Онлайн"
-        : (presence?.lastChanged ? formatLastSeen(presence.lastChanged) : "Не в сети");
+        : (presence && presence.lastChanged ? formatLastSeen(presence.lastChanged) : "Не в сети");
     }
 
     function scrollToBottom() {
@@ -602,30 +578,28 @@
     }
 
     function getMessagePreview(data) {
-      if (data.type === "image") {
-        return "Фото 📷";
-      }
-
       return data.text || "Пока нет сообщений";
     }
 
     async function syncConversationAfterDelete() {
       try {
-        const latestQuery = query(messagesRef, orderBy("createdAt", "desc"), limit(1));
-        const latestSnapshot = await getDocs(latestQuery);
+        const latestSnapshot = await messagesRef
+          .orderBy("createdAt", "desc")
+          .limit(1)
+          .get();
 
         if (latestSnapshot.empty) {
-          await deleteDoc(conversationRef);
+          await conversationRef.delete();
           return;
         }
 
         const latestDoc = latestSnapshot.docs[0];
         const latestData = latestDoc.data();
 
-        await setDoc(conversationRef, {
+        await conversationRef.set({
           participants: [currentUser, selectedFriend].sort(),
           lastMessage: getMessagePreview(latestData),
-          updatedAt: latestData.createdAt || serverTimestamp()
+          updatedAt: latestData.createdAt || firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
       } catch (error) {
         console.error("Ошибка обновления чата после удаления:", error);
@@ -640,8 +614,7 @@
       }
 
       try {
-        const messageRef = doc(db, "conversations", conversationId, "messages", messageId);
-        await deleteDoc(messageRef);
+        await messagesRef.doc(messageId).delete();
         await syncConversationAfterDelete();
       } catch (error) {
         console.error(error);
@@ -660,12 +633,12 @@
         return;
       }
 
-      snapshot.forEach((docSnap) => {
+      snapshot.forEach(function (docSnap) {
         const data = docSnap.data();
         const isMine = data.sender === currentUser;
 
         const row = document.createElement("div");
-        row.className = `message-row ${isMine ? "outgoing" : "incoming"}`;
+        row.className = "message-row " + (isMine ? "outgoing" : "incoming");
 
         const bubble = document.createElement("div");
         bubble.className = "message-bubble";
@@ -678,7 +651,9 @@
           deleteButton.className = "delete-btn";
           deleteButton.type = "button";
           deleteButton.textContent = "Удалить";
-          deleteButton.addEventListener("click", () => deleteMessage(docSnap.id));
+          deleteButton.addEventListener("click", function () {
+            deleteMessage(docSnap.id);
+          });
 
           actions.appendChild(deleteButton);
           bubble.appendChild(actions);
@@ -702,28 +677,28 @@
     }
 
     function setupPresence(username) {
-      currentUserStatusRef = ref(rtdb, `status/${username}`);
-      const connectedRef = ref(rtdb, ".info/connected");
+      currentUserStatusRef = rtdb.ref("status/" + username);
+      const connectedRef = rtdb.ref(".info/connected");
 
       const offlineState = {
         state: "offline",
-        lastChanged: rtdbServerTimestamp()
+        lastChanged: firebase.database.ServerValue.TIMESTAMP
       };
 
       const onlineState = {
         state: "online",
-        lastChanged: rtdbServerTimestamp()
+        lastChanged: firebase.database.ServerValue.TIMESTAMP
       };
 
-      onValue(connectedRef, async (snapshot) => {
+      connectedRef.on("value", async function (snapshot) {
         if (snapshot.val() === false) {
           return;
         }
 
         try {
-          currentUserDisconnectRef = onDisconnect(currentUserStatusRef);
+          currentUserDisconnectRef = currentUserStatusRef.onDisconnect();
           await currentUserDisconnectRef.set(offlineState);
-          await set(currentUserStatusRef, onlineState);
+          await currentUserStatusRef.set(onlineState);
         } catch (error) {
           console.error("Ошибка presence:", error);
         }
@@ -731,24 +706,19 @@
     }
 
     function listenFriendPresence() {
-      const friendStatusRef = ref(rtdb, `status/${selectedFriend}`);
+      const friendStatusRef = rtdb.ref("status/" + selectedFriend);
 
-      onValue(friendStatusRef, (snapshot) => {
+      friendStatusRef.on("value", function (snapshot) {
         updateFriendPresence(snapshot.val());
-      }, (error) => {
+      }, function (error) {
         console.error("Ошибка статуса друга:", error);
         updateFriendPresence(null);
       });
     }
 
-    const conversationId = getConversationId(currentUser, selectedFriend);
-    const messagesRef = collection(db, "conversations", conversationId, "messages");
-    const conversationRef = doc(db, "conversations", conversationId);
-    const messagesQuery = query(messagesRef, orderBy("createdAt", "asc"));
-
-    onSnapshot(messagesQuery, (snapshot) => {
+    messagesRef.orderBy("createdAt", "asc").onSnapshot(function (snapshot) {
       renderMessages(snapshot);
-    }, (error) => {
+    }, function (error) {
       console.error(error);
       messagesEl.innerHTML = `
         <div class="empty-chat">
@@ -757,7 +727,7 @@
       `;
     });
 
-    messageForm.addEventListener("submit", async (e) => {
+    messageForm.addEventListener("submit", async function (e) {
       e.preventDefault();
 
       const text = messageInput.value.trim();
@@ -770,18 +740,18 @@
         sendBtn.disabled = true;
         sendBtn.textContent = "Отправка...";
 
-        await addDoc(messagesRef, {
+        await messagesRef.add({
           type: "text",
           text: text,
           sender: currentUser,
           receiver: selectedFriend,
-          createdAt: serverTimestamp()
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
 
-        await setDoc(conversationRef, {
+        await conversationRef.set({
           participants: [currentUser, selectedFriend].sort(),
           lastMessage: text,
-          updatedAt: serverTimestamp()
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
 
         messageInput.value = "";
@@ -795,7 +765,7 @@
       }
     });
 
-    backBtn.addEventListener("click", () => {
+    backBtn.addEventListener("click", function () {
       window.location.href = "main.html";
     });
 

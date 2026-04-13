@@ -122,6 +122,7 @@
       flex-direction: column;
       padding: 22px;
       animation: fadeUp 0.8s ease;
+      min-height: 0;
     }
 
     .content {
@@ -130,6 +131,7 @@
       flex-direction: column;
       animation: fadeUp 1s ease;
       overflow: hidden;
+      min-height: 0;
     }
 
     @keyframes fadeUp {
@@ -209,6 +211,7 @@
       gap: 10px;
       overflow-y: auto;
       padding-right: 4px;
+      min-height: 0;
     }
 
     .friend-item {
@@ -340,6 +343,7 @@
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 14px;
       overflow-y: auto;
+      min-height: 0;
     }
 
     .chat-card {
@@ -482,23 +486,11 @@
     </main>
   </div>
 
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import {
-      getFirestore,
-      collection,
-      getDocs,
-      onSnapshot
-    } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js";
-    import {
-      getDatabase,
-      ref,
-      onValue,
-      set,
-      onDisconnect,
-      serverTimestamp as rtdbServerTimestamp
-    } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-database.js";
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
+  <script>
     const firebaseConfig = {
       apiKey: "AIzaSyB4Yd3kDph_QWajamhpo8Eq9svs-MyOMOM",
       authDomain: "dlya-svoih-5db6a.firebaseapp.com",
@@ -509,9 +501,12 @@
       databaseURL: "https://dlya-svoih-5db6a-default-rtdb.firebaseio.com"
     };
 
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-    const rtdb = getDatabase(app);
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+
+    const db = firebase.firestore();
+    const rtdb = firebase.database();
 
     const currentUsernameElement = document.getElementById("currentUsername");
     const friendsList = document.getElementById("friendsList");
@@ -542,7 +537,7 @@
     }
 
     function formatChatTime(timestamp) {
-      if (!timestamp || !timestamp.toDate) {
+      if (!timestamp || typeof timestamp.toDate !== "function") {
         return "";
       }
 
@@ -572,7 +567,7 @@
         date.getFullYear() === now.getFullYear();
 
       if (sameDay) {
-        return `Был в сети сегодня в ${time}`;
+        return "Был в сети сегодня в " + time;
       }
 
       const day = date.toLocaleDateString("ru-RU", {
@@ -580,7 +575,7 @@
         month: "2-digit"
       });
 
-      return `Был в сети ${day} в ${time}`;
+      return "Был в сети " + day + " в " + time;
     }
 
     function getPresenceMeta(username) {
@@ -595,7 +590,7 @@
 
       return {
         online: false,
-        text: presence?.lastChanged ? formatLastSeen(presence.lastChanged) : "Не в сети"
+        text: presence && presence.lastChanged ? formatLastSeen(presence.lastChanged) : "Не в сети"
       };
     }
 
@@ -611,12 +606,14 @@
 
       friendsList.innerHTML = "";
 
-      friends.forEach((username) => {
+      friends.forEach(function (username) {
         const presence = getPresenceMeta(username);
 
         const item = document.createElement("div");
         item.className = "friend-item";
-        item.addEventListener("click", () => openChatWith(username));
+        item.addEventListener("click", function () {
+          openChatWith(username);
+        });
 
         item.innerHTML = `
           <div class="avatar">${createAvatarLetter(username)}</div>
@@ -645,12 +642,14 @@
 
       chatList.innerHTML = "";
 
-      chats.forEach((chat) => {
+      chats.forEach(function (chat) {
         const presence = getPresenceMeta(chat.friendName);
 
         const card = document.createElement("div");
         card.className = "chat-card";
-        card.addEventListener("click", () => openChatWith(chat.friendName));
+        card.addEventListener("click", function () {
+          openChatWith(chat.friendName);
+        });
 
         card.innerHTML = `
           <div class="chat-top">
@@ -675,11 +674,12 @@
       try {
         friendsList.innerHTML = `<div class="empty-text">Загрузка друзей...</div>`;
 
-        const querySnapshot = await getDocs(collection(db, "users"));
+        const querySnapshot = await db.collection("users").get();
         const users = [];
 
-        querySnapshot.forEach((docSnap) => {
+        querySnapshot.forEach(function (docSnap) {
           const data = docSnap.data();
+
           if (data.username && data.username !== currentUser.toLowerCase()) {
             users.push(data.username);
           }
@@ -698,22 +698,22 @@
     }
 
     function listenStatuses() {
-      const statusRef = ref(rtdb, "status");
+      const statusRef = rtdb.ref("status");
 
-      onValue(statusRef, (snapshot) => {
+      statusRef.on("value", function (snapshot) {
         statuses = snapshot.val() || {};
         renderFriends();
         renderChats();
-      }, (error) => {
+      }, function (error) {
         console.error("Ошибка загрузки статусов:", error);
       });
     }
 
     function listenChats() {
-      onSnapshot(collection(db, "conversations"), (snapshot) => {
+      db.collection("conversations").onSnapshot(function (snapshot) {
         const loadedChats = [];
 
-        snapshot.forEach((docSnap) => {
+        snapshot.forEach(function (docSnap) {
           const data = docSnap.data();
 
           if (!Array.isArray(data.participants)) {
@@ -724,7 +724,9 @@
             return;
           }
 
-          const friendName = data.participants.find(name => name !== currentUser) || "Чат";
+          const friendName = data.participants.find(function (name) {
+            return name !== currentUser;
+          }) || "Чат";
 
           loadedChats.push({
             friendName: friendName,
@@ -733,15 +735,15 @@
           });
         });
 
-        loadedChats.sort((a, b) => {
-          const aTime = a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0;
-          const bTime = b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0;
+        loadedChats.sort(function (a, b) {
+          const aTime = a.updatedAt && typeof a.updatedAt.toMillis === "function" ? a.updatedAt.toMillis() : 0;
+          const bTime = b.updatedAt && typeof b.updatedAt.toMillis === "function" ? b.updatedAt.toMillis() : 0;
           return bTime - aTime;
         });
 
         chats = loadedChats;
         renderChats();
-      }, (error) => {
+      }, function (error) {
         console.error(error);
         chatList.innerHTML = `
           <div class="empty-text">
@@ -752,44 +754,44 @@
     }
 
     function setupPresence(username) {
-      currentUserStatusRef = ref(rtdb, `status/${username}`);
-      const connectedRef = ref(rtdb, ".info/connected");
+      currentUserStatusRef = rtdb.ref("status/" + username);
+      const connectedRef = rtdb.ref(".info/connected");
 
       const offlineState = {
         state: "offline",
-        lastChanged: rtdbServerTimestamp()
+        lastChanged: firebase.database.ServerValue.TIMESTAMP
       };
 
       const onlineState = {
         state: "online",
-        lastChanged: rtdbServerTimestamp()
+        lastChanged: firebase.database.ServerValue.TIMESTAMP
       };
 
-      onValue(connectedRef, async (snapshot) => {
+      connectedRef.on("value", async function (snapshot) {
         if (snapshot.val() === false) {
           return;
         }
 
         try {
-          currentUserDisconnectRef = onDisconnect(currentUserStatusRef);
+          currentUserDisconnectRef = currentUserStatusRef.onDisconnect();
           await currentUserDisconnectRef.set(offlineState);
-          await set(currentUserStatusRef, onlineState);
+          await currentUserStatusRef.set(onlineState);
         } catch (error) {
           console.error("Ошибка presence:", error);
         }
       });
     }
 
-    logoutBtn.addEventListener("click", async () => {
+    logoutBtn.addEventListener("click", async function () {
       try {
         if (currentUserDisconnectRef) {
           await currentUserDisconnectRef.cancel();
         }
 
         if (currentUserStatusRef) {
-          await set(currentUserStatusRef, {
+          await currentUserStatusRef.set({
             state: "offline",
-            lastChanged: rtdbServerTimestamp()
+            lastChanged: firebase.database.ServerValue.TIMESTAMP
           });
         }
       } catch (error) {
